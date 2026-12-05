@@ -1,0 +1,771 @@
+{
+  "name": "Khabar · Daily Arabic News Podcast",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "every-morning-7:30",
+      "name": "Every Morning 7:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        240
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "test-run",
+      "name": "Test Run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "read-settings",
+      "name": "Read Settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        240,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Feeds",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "read-feeds",
+      "name": "Read Feeds",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        470,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const yes = v => ['yes', 'y', 'true', '1', 'نعم'].includes(String(v).trim().toLowerCase());\nconst feeds = $input.all().map(i => i.json).filter(r => r.url && yes(r.active));\nif (!feeds.length) throw new Error('No active feeds. Set active = yes in the Feeds tab.');\nreturn feeds.map(f => ({ json: { name: String(f.name).trim(), url: String(f.url).trim(), match: String(f.match || '').trim() } }));"
+      },
+      "id": "active-feeds",
+      "name": "Active Feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "id": "read-feed",
+      "name": "Read Feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        930,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Episodes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "read-episodes",
+      "name": "Read Episodes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1160,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = n => $(n).all().map(i => i.json);\nconst S = {};\nfor (const r of rows('Read Settings')) if (r.key) S[String(r.key).trim()] = String(r.value ?? '').trim();\nconst N = Math.max(3, parseInt(S.stories) || 5);\nconst feeds = rows('Active Feeds');\n\n// links already used in earlier episodes -> never repeat a story\nconst used = new Set();\nfor (const r of $input.all().map(i => i.json))\n  String(r.links || '').split('|').map(x => x.trim()).filter(Boolean).forEach(l => used.add(l));\n\nconst strip = t => String(t || '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\\s+/g, ' ').trim();\nconst norm = t => strip(t).replace(/[\\u064B-\\u065F\\u0670\\u0640]/g, '').replace(/[إأآٱ]/g, 'ا')\n  .replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[^\\u0600-\\u06FFa-zA-Z0-9\\s]/g, ' ').replace(/\\s+/g, ' ').trim();\nconst STOP = new Set(('في من على الى عن مع بعد قبل بين الذي التي هذا هذه ذلك كان كانت يكون ان انه انها ما لا لم لن قد كل او ثم حتى حول ضد عند خلال اكثر قال قالت يوم امس اليوم عاجل وفق حسب اثناء نحو هو هي').split(' ').map(norm));\nconst kw = t => {\n  const out = new Set();\n  for (let w of norm(t).split(' ')) {\n    w = w.replace(/^(وال|بال|كال|فال|لل|ال)(?=.{3})/, '');\n    if (w.length >= 3 && !STOP.has(w)) out.add(w);\n  }\n  return out;\n};\nconst hostOf = u => { try { return new URL(u).hostname.replace(/^www\\./, ''); } catch (e) { return ''; } };\nconst sourceOf = link => {\n  for (const f of feeds)\n    for (const m of String(f.match || '').split(',').map(x => x.trim()).filter(Boolean))\n      if (link.includes(m)) return f.name;\n  const h = hostOf(link);\n  for (const f of feeds) { const fh = hostOf(f.url).split('.').slice(-2).join('.'); if (fh && h.endsWith(fh)) return f.name; }\n  return h || 'unknown';\n};\n\n// 1) collect: news of the last 24 h only\nconst now = Date.now(), seenLink = new Set(), arts = [];\nfor (const it of $('Read Feed').all()) {\n  const j = it.json;\n  const title = strip(j.title), link = String(j.link || j.guid || '');\n  if (!title || !link || seenLink.has(link)) continue;\n  seenLink.add(link);\n  const t = Date.parse(j.isoDate || j.pubDate || '');\n  if (!isNaN(t) && now - t > 24 * 3600e3) continue;\n  arts.push({ title, link, source: sourceOf(link), t: isNaN(t) ? now : t,\n    summary: strip(j.contentSnippet || j.content || j.description || '').slice(0, 400), kw: kw(title) });\n}\n// 2) merge: same story = 3+ shared key words AND at least half of the shorter title\narts.sort((a, b) => a.t - b.t);\nconst clusters = [];\nfor (const a of arts) {\n  let best = null, bs = 0;\n  for (const c of clusters) for (const m of c.members) {\n    let s = 0; for (const w of a.kw) if (m.kw.has(w)) s++;\n    if (s >= 3 && s >= Math.ceil(Math.min(a.kw.size, m.kw.size) / 2) && s > bs) { best = c; bs = s; }\n  }\n  if (best) best.members.push(a); else clusters.push({ members: [a] });\n}\n// 3) rank: 3 points per site that covered it, +1 if fresh (last 6 h)\nconst cands = clusters.map(c => {\n  const srcs = [...new Set(c.members.map(m => m.source))];\n  const newest = Math.max(...c.members.map(m => m.t));\n  const lead = c.members.slice().sort((x, y) => y.summary.length - x.summary.length)[0];\n  return { title: lead.title, summary: lead.summary, sources: srcs,\n    links: [...new Set(c.members.map(m => m.link))],\n    score: 3 * srcs.length + (now - newest < 6 * 3600e3 ? 1 : 0), t: newest };\n}).filter(c => !c.links.some(l => used.has(l)));\ncands.sort((a, b) => b.score - a.score || b.t - a.t);\nconst top = cands.slice(0, 30).map((c, i) => ({ id: 'C' + (i + 1), ...c }));\nif (top.length < 3) throw new Error('Only ' + top.length + ' fresh stories found. Check the Feeds tab.');\n\nconst dateAr = new Date().toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Africa/Cairo' });\nconst system = 'You are the chief editor of \"' + (S.show_name || 'خبر') + '\", a two-minute Arabic morning radio news bulletin. You choose the biggest stories and write a calm, warm, clear script in Modern Standard Arabic. You never invent facts.';\nconst user = 'Today is ' + dateAr + '.\\nChoose the ' + N + ' most important stories from the candidates (favour higher \"sites\", mix topics, never two items about the same event). For each give its id and a short Arabic headline (max 9 words).\\nThen write ONE radio script of 260 to 320 words: a greeting that names the day and the date written out in words, one or two sentences per story with smooth transitions, and the closing line \"نهاية النشرة، ودمتم في أمان الله\".\\nRules: use only facts from the candidates; no markdown, no emojis, no digits (write numbers as words); the script must be plain spoken text.\\nAlso give the episode a short Arabic title.\\n\\nCandidates:\\n' +\n  JSON.stringify(top.map(c => ({ id: c.id, title: c.title, summary: c.summary, sites: c.sources.length })));\nconst aiBody = {\n  systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }],\n  generationConfig: { temperature: 0.6, responseMimeType: 'application/json',\n    responseSchema: { type: 'OBJECT', properties: {\n      title: { type: 'STRING' },\n      stories: { type: 'ARRAY', items: { type: 'OBJECT', properties: { id: { type: 'STRING' }, headline: { type: 'STRING' } }, required: ['id', 'headline'] } },\n      script: { type: 'STRING' } }, required: ['title', 'stories', 'script'] } }\n};\nreturn [{ json: { n: N, settings: S, dateAr, total: arts.length, merged: clusters.length, candidates: top, aiBody } }];"
+      },
+      "id": "pick-stories",
+      "name": "Pick Stories",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1390,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.aiBody) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "ai-pick-&-write",
+      "name": "AI Pick & Write",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1620,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1",
+          "name": "Gemini API Key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const src = $('Pick Stories').first().json;\nconst S = src.settings;\nconst raw = ($input.first().json?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');\nlet ai;\ntry { ai = JSON.parse(raw.replace(/^\\s*```(?:json)?/i, '').replace(/```\\s*$/, '').trim()); }\ncatch (e) { throw new Error('Episode check failed: Gemini did not return valid JSON.'); }\nconst byId = Object.fromEntries(src.candidates.map(c => [c.id, c]));\nconst seen = new Set();\nconst stories = (ai.stories || []).filter(s => byId[s.id] && !seen.has(s.id) && seen.add(s.id)).slice(0, src.n)\n  .map(s => ({ ...byId[s.id], headline: String(s.headline || byId[s.id].title).trim() }));\nconst script = String(ai.script || '').replace(/[*#_>`]/g, '').replace(/\\s+\\n/g, '\\n').trim();\nconst words = script.split(/\\s+/).filter(Boolean).length;\nconst problems = [];\nif (stories.length < Math.min(3, src.n)) problems.push('only ' + stories.length + ' valid stories');\nif (words < 180 || words > 420) problems.push('script is ' + words + ' words (expected 180 to 420)');\nif (problems.length) throw new Error('Episode check failed: ' + problems.join('; ') + '.');\nconst id = 'KH-' + $now.setZone('Africa/Cairo').toFormat('yyMMdd');\nconst voice = S.voice || 'Charon';\nconst tts = {\n  contents: [{ parts: [{ text: 'Read this Arabic news bulletin aloud like a calm, warm radio presenter, at a natural pace:\\n\\n' + script }] }],\n  generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } }\n};\nreturn [{ json: { episode_id: id, date: src.dateAr, show: S.show_name || 'خبر · Khabar',\n  title: String(ai.title || 'أبرز أحداث اليوم').trim(), stories, script, words, voice,\n  channel_id: S.channel_id, drive_folder_id: S.drive_folder_id || '', tts } }];"
+      },
+      "id": "check-script",
+      "name": "Check Script",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1850,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.tts) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "ai-voice",
+      "name": "AI Voice",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2080,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1",
+          "name": "Gemini API Key"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "const ep = $('Check Script').first().json;\nconst b64 = $input.first().json?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;\nif (!b64) throw new Error('Gemini voice returned no audio.');\nconst raw = Buffer.from(b64, 'base64'), rate = 24000;\n// newer TTS models may already return a complete WAV; older ones return raw PCM\nconst isWav = raw.slice(0, 4).toString() === 'RIFF';\nlet wav = raw, seconds;\nif (isWav) { seconds = Math.round((raw.length - 44) / (rate * 2)); }\nelse {\n  const h = Buffer.alloc(44);\n  h.write('RIFF', 0); h.writeUInt32LE(36 + raw.length, 4); h.write('WAVE', 8); h.write('fmt ', 12);\n  h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(rate, 24);\n  h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34);\n  h.write('data', 36); h.writeUInt32LE(raw.length, 40);\n  wav = Buffer.concat([h, raw]); seconds = Math.round(raw.length / (rate * 2));\n}\nconst mm = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');\nconst esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n// Telegram counts only the visible text (max 1024): add whole lines until full, never cut inside a tag\nconst visible = s => s.replace(/<[^>]+>/g, '').replace(/&amp;|&lt;|&gt;/g, 'x');\nlet caption = '🎙️ <b>' + esc(ep.show) + ' · ' + esc(ep.title) + '</b>\\n' + esc(ep.date) + ' · ' + mm + '\\n\\n';\nep.stories.forEach((s, i) => {\n  const line = (i + 1) + '. <a href=\"' + esc(s.links[0]) + '\">' + esc(s.headline) + '</a>' + (s.sources.length > 1 ? ' · ' + s.sources.length + ' مصادر' : '') + '\\n';\n  if (visible(caption + line).length <= 1000) caption += line;\n});\nconst audio = await this.helpers.prepareBinaryData(wav, ep.episode_id + '.wav', 'audio/wav');\nreturn [{ json: { episode_id: ep.episode_id, title: ep.title, show: ep.show, chat_id: ep.channel_id,\n  drive_folder_id: ep.drive_folder_id, seconds, caption }, binary: { audio } }];"
+      },
+      "id": "make-audio",
+      "name": "Make Audio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2310,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAudio",
+        "chatId": "={{ $json.chat_id }}",
+        "binaryData": true,
+        "binaryPropertyName": "audio",
+        "additionalFields": {
+          "caption": "={{ $json.caption }}",
+          "parse_mode": "HTML",
+          "duration": "={{ $json.seconds }}",
+          "title": "={{ $json.title }}",
+          "performer": "={{ $json.show }}"
+        }
+      },
+      "id": "post-episode",
+      "name": "Post Episode",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2540,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "audio",
+        "name": "={{ $json.episode_id }}.wav",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.drive_folder_id || 'root' }}"
+        },
+        "options": {}
+      },
+      "id": "save-audio",
+      "name": "Save Audio",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        2540,
+        420
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "1",
+          "name": "Google Drive account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "numberInputs": 2
+      },
+      "id": "wait-for-both",
+      "name": "Wait for both",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        2770,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ep = $('Check Script').first().json;\nconst mk = $('Make Audio').first().json;\nlet audio_link = '';\ntry { audio_link = $('Save Audio').first().json.webViewLink || ''; } catch (e) {}\nreturn [{ json: {\n  episode_id: ep.episode_id, date: ep.date, title: ep.title,\n  headlines: ep.stories.map(s => s.headline).join(' | '),\n  links: ep.stories.flatMap(s => s.links).join(' | '),\n  seconds: mk.seconds, audio_link } }];"
+      },
+      "id": "episode-row",
+      "name": "Episode Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Episodes",
+          "mode": "name"
+        },
+        "operation": "append",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "save-episode",
+      "name": "Save Episode",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3230,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $json, ex = e.execution || {};\nreturn [{ json: {\n  time: new Date().toLocaleString('sv-SE', { timeZone: 'Africa/Cairo' }),\n  workflow: e.workflow?.name || '', step: ex.lastNodeExecuted || '',\n  error: String(ex.error?.message || 'unknown error').slice(0, 500), run_link: ex.url || '' } }];"
+      },
+      "id": "error-row",
+      "name": "Error Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Errors",
+          "mode": "name"
+        },
+        "operation": "append",
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "log-error",
+      "name": "Log Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        470,
+        760
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "PUT_YOUR_SHEET_ID_HERE",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "alert-settings",
+      "name": "Alert Settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        700,
+        760
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "Google Sheets account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const S = {};\nfor (const i of $input.all()) if (i.json.key) S[String(i.json.key).trim()] = String(i.json.value ?? '').trim();\nconst e = $('Error Row').first().json;\nreturn [{ json: { chat_id: S.admin_chat_id,\n  text: '⚠️ Khabar failed\\nStep: ' + e.step + '\\nReason: ' + e.error + '\\n' + e.run_link } }];"
+      },
+      "id": "alert-text",
+      "name": "Alert Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        930,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "alert-admin",
+      "name": "Alert Admin",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1160,
+        760
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "width": 760,
+        "height": 300,
+        "content": "## Khabar · خبر\n**Setup (all free)**\n1. Import the Google Sheet (Khabar-Sheet.xlsx) into Google Sheets.\n2. In every Google Sheets node (6) pick that spreadsheet.\n3. Add credentials: Google Sheets, Google Drive (optional), Telegram bot, and a Header Auth called *Gemini API Key* (name: `x-goog-api-key`, value: your key).\n4. In the Settings tab fill channel_id and admin_chat_id.\n5. Workflow settings → Error Workflow → choose this workflow.\n6. Run **Test Run**, then activate."
+      },
+      "id": "setup-note",
+      "name": "Setup note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -120
+      ]
+    }
+  ],
+  "connections": {
+    "Every Morning 7:30": {
+      "main": [
+        [
+          {
+            "node": "Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test Run": {
+      "main": [
+        [
+          {
+            "node": "Read Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Settings": {
+      "main": [
+        [
+          {
+            "node": "Read Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Feeds": {
+      "main": [
+        [
+          {
+            "node": "Active Feeds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Active Feeds": {
+      "main": [
+        [
+          {
+            "node": "Read Feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Feed": {
+      "main": [
+        [
+          {
+            "node": "Read Episodes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Episodes": {
+      "main": [
+        [
+          {
+            "node": "Pick Stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Stories": {
+      "main": [
+        [
+          {
+            "node": "AI Pick & Write",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Pick & Write": {
+      "main": [
+        [
+          {
+            "node": "Check Script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Script": {
+      "main": [
+        [
+          {
+            "node": "AI Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Voice": {
+      "main": [
+        [
+          {
+            "node": "Make Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make Audio": {
+      "main": [
+        [
+          {
+            "node": "Post Episode",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Save Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Episode": {
+      "main": [
+        [
+          {
+            "node": "Wait for both",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Audio": {
+      "main": [
+        [
+          {
+            "node": "Wait for both",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Wait for both": {
+      "main": [
+        [
+          {
+            "node": "Episode Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Episode Row": {
+      "main": [
+        [
+          {
+            "node": "Save Episode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Error Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Row": {
+      "main": [
+        [
+          {
+            "node": "Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error": {
+      "main": [
+        [
+          {
+            "node": "Alert Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Settings": {
+      "main": [
+        [
+          {
+            "node": "Alert Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Text": {
+      "main": [
+        [
+          {
+            "node": "Alert Admin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  },
+  "pinData": {},
+  "tags": []
+}
