@@ -159,15 +159,19 @@ async function live(){if(!API)return;try{const d=await(await fetch(API+'/khabar-
  Object.assign(EP,{id:d.episode_id,date:d.date,title:d.title,paras:d.script,stories:d.stories.map(x=>[x.headline,x.sources]),dur:fmt(d.seconds)});
  $('#n1').textContent=d.total;$('#n2').textContent=Math.min(30,d.merged);$('#n3').textContent=d.stories.length;$('#dh').textContent=d.total+' stories in. '+d.stories.length+' on air.';
  stop(true);paint();rank();bars();$('#pmode').textContent='LIVE from n8n';
- if(d.has_audio)au.src=API+'/khabar-audio';}catch(e){console.warn('n8n API not reachable, showing snapshot',e)}}
+ if(d.has_audio){au.preload='auto';au.src=API+'/khabar-audio?ep='+d.episode_id;au.load()}}catch(e){console.warn('n8n API not reachable, showing snapshot',e)}}
 /* player: real file if present, otherwise the browser reads the script aloud */
 const au=new Audio();let hasFile=false,playing=false,t0=0,el=0,tm,idx=-1;au.src=AUDIO;au.addEventListener('canplay',()=>{hasFile=true;$('#pmode').textContent='Recorded episode'});
 const ps=()=>[...document.querySelectorAll('#script p')];
 function hl(i){idx=i;ps().forEach((p,k)=>p.classList.toggle('on',k===i));$('#prog').style.width=(i<0?0:(i+1)/EP.paras.length*100)+'%'}
 function tick(){$('#ptime').textContent=fmt(hasFile?au.currentTime:el+(performance.now()-t0)/1000)}
+/* prefer a female Arabic voice; avoid the known male ones */
+function pickVoice(){if(!('speechSynthesis' in window))return null;const v=speechSynthesis.getVoices().filter(x=>/^ar/i.test(x.lang)),ok=v.filter(x=>!/maged|naayf|hamed|shakir|tarik|majed|\bmale\b/i.test(x.name));
+ for(const re of [/natural|neural|online/i,/salma|zariyah|hoda|laila|zeina|noura|female/i,/google/i]){const f=ok.find(x=>re.test(x.name));if(f)return f}return ok[0]||v[0]||null}
+if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>speechSynthesis.getVoices();
 function speak(i){if(!playing)return;if(i>=EP.paras.length){stop(true);return}hl(i);
  if(!('speechSynthesis' in window)){setTimeout(()=>speak(i+1),EP.paras[i].length*60);return}
- const u=new SpeechSynthesisUtterance(EP.paras[i]);u.lang='ar-SA';u.rate=.95;u.onend=()=>speak(i+1);u.onerror=()=>setTimeout(()=>speak(i+1),1500);speechSynthesis.speak(u)}
+ const u=new SpeechSynthesisUtterance(EP.paras[i]),vv=pickVoice();if(vv){u.voice=vv;u.lang=vv.lang;if(!hasFile)$('#pmode').textContent='Browser voice · '+vv.name}else u.lang='ar-SA';u.rate=.92;u.onend=()=>speak(i+1);u.onerror=()=>setTimeout(()=>speak(i+1),1500);speechSynthesis.speak(u)}
 function stop(done){playing=false;clearInterval(tm);$('#player').classList.remove('playing');$('#play').textContent='▶';if(hasFile)au.pause();else if('speechSynthesis' in window)speechSynthesis.cancel();if(done){hl(-1);el=0;$('#ptime').textContent='0:00'}else el+=(performance.now()-t0)/1000}
 function start(){playing=true;t0=performance.now();$('#player').classList.add('playing');$('#play').textContent='❚❚';tm=setInterval(tick,300);
  if(hasFile){au.play();au.ontimeupdate=()=>hl(Math.min(EP.paras.length-1,Math.floor(au.currentTime/au.duration*EP.paras.length)));au.onended=()=>stop(true)}else speak(Math.max(idx,0))}
