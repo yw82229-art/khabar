@@ -92,7 +92,7 @@ footer{padding:48px 0;border-top:1px solid rgba(255,255,255,.08);color:var(--mu)
 <g style="--i:5"><rect x="870" y="40" width="100" height="60" rx="12"/><text x="920" y="68">Telegram</text><text class="s" x="920" y="86">post · log</text></g></g></svg></div>
 <div class="g player" id="player"><button class="pbtn" id="play" aria-label="Play episode">▶</button>
 <div class="pc"><div class="ptitle" id="ptitle"></div><div class="bars" id="bars" aria-hidden="true"></div><div class="prog"><span id="prog"></span></div></div>
-<div class="pt"><b id="ptime">0:00</b>KH-261205<br><span id="pmode">Gemini voice</span></div></div>
+<div class="pt"><b id="ptime">0:00</b><span id="pid">KH-261205</span><br><span id="pmode">Gemini voice</span></div></div>
 </div></header>
 
 <section id="episode"><div class="wrap">
@@ -101,8 +101,8 @@ footer{padding:48px 0;border-top:1px solid rgba(255,255,255,.08);color:var(--mu)
 <aside class="g tg" aria-label="Telegram preview"><div class="tgh">Khabar · Telegram channel · 7:30</div><div class="msg" id="msg"></div></aside></div></div></section>
 
 <section id="desk"><div class="wrap">
-<div class="row"><div><h2>243 stories in. Five on air.</h2><p class="sub" style="margin-bottom:0">Code merges the same story and ranks it by coverage. Gemini then makes the editorial call on the top thirty.</p></div><button class="btn" id="again">Run the desk again</button></div>
-<div class="nums" style="margin-top:44px"><div class="g"><b>243</b><span>stories in the last 24 hours</span><i data-w="100%"></i></div><div class="g"><b>30</b><span>after merging, sent to Gemini</span><i data-w="42%"></i></div><div class="g"><b>5</b><span>selected for the episode</span><i data-w="16%"></i></div></div>
+<div class="row"><div><h2 id="dh">243 stories in. Five on air.</h2><p class="sub" style="margin-bottom:0">Code merges the same story and ranks it by coverage. Gemini then makes the editorial call on the top thirty.</p></div><button class="btn" id="again">Run the desk again</button></div>
+<div class="nums" style="margin-top:44px"><div class="g"><b id="n1">243</b><span>stories in the last 24 hours</span><i data-w="100%"></i></div><div class="g"><b id="n2">30</b><span>after merging, sent to Gemini</span><i data-w="42%"></i></div><div class="g"><b id="n3">5</b><span>selected for the episode</span><i data-w="16%"></i></div></div>
 <div class="rank" id="rank"></div></div></section>
 
 <section id="same"><div class="wrap">
@@ -136,7 +136,8 @@ footer{padding:48px 0;border-top:1px solid rgba(255,255,255,.08);color:var(--mu)
 <div class="toast" id="toast"></div>
 
 <script>
-const AUDIO='audio/KH-261205.wav'; // optional: put the real episode file here
+const API=''; // your n8n webhook base, e.g. https://YOUR-N8N-URL/webhook  (empty = built-in snapshot)
+const AUDIO='audio/KH-261205.wav'; // fallback recording
 const EP={title:'حوادث هرمز وناقلة الفجيرة ومنجم بلوشستان في نشرة خبر',
 paras:['أهلاً بكم في نشرة خبر ليوم السبت، الخامس من ديسمبر لعام ألفين وستة وعشرين. البداية من التطورات العسكرية في المنطقة، حيث تضاربت الروايات بشأن سقوط مقاتلة أمريكية قرب مضيق هرمز.',
 'وننتقل إلى الشؤون البحرية، حيث تلقت هيئة عمليات التجارة البحرية البريطانية بلاغاً عن هجوم على ناقلة نفط أثناء رسوها شرق إمارة الفجيرة، مما أدى إلى اندلاع حريق على متنها. وإلى باكستان، قتل خمسة أشخاص واحتجز رهائن أجانب في هجوم مسلح استهدف منجم ريكو ديك للنحاس والذهب في إقليم بلوشستان.',
@@ -145,12 +146,20 @@ paras:['أهلاً بكم في نشرة خبر ليوم السبت، الخام�
 stories:[['روايات متضاربة حول سقوط مقاتلة أمريكية قرب مضيق هرمز',['Sky News Arabia','Euronews']],['هجوم جديد على ناقلة نفط شرق إمارة الفجيرة',['RT Arabic']],['مقتل خمسة أشخاص واحتجاز رهائن بمنجم نحاس في باكستان',['RT Arabic','BBC Arabic']],['غوتيريش ينتقد التمثيل الأوروبي المفرط في مجلس الأمن',['RT Arabic']],['انتقال الخلاف بين حزب الله والحكومة اللبنانية إلى الشارع',['France 24']]],
 feeds:[['BBC عربي','feeds.bbci.co.uk/arabic/rss.xml'],['RT Arabic','arabic.rt.com/rss/'],['سكاي نيوز عربية','skynewsarabia.com/web/rss'],['Euronews عربي','arabic.euronews.com/rss'],['France 24 عربي','france24.com/ar/rss'],['الجزيرة نت','aljazeera.net/aljazeerarss/…']]};
 const $=s=>document.querySelector(s),fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
-$('#ptitle').textContent=EP.title;
 /* data pulses travelling through the flow */
 $('#dots').innerHTML=[0,1,2,3,4].map(i=>'<circle class="dot" r="4"><animateMotion dur="1.4s" begin="'+(i*1)+'s;d'+i+'.end+3.6s" repeatCount="1" id="d'+i+'"><mpath href="#p'+i+'"/></animateMotion></circle>').join('');
 for(let i=0;i<110;i++){const e=document.createElement('i');e.style.setProperty('--h',(14+Math.abs(Math.sin(i*.31)*Math.cos(i*.13)+Math.sin(i*.9)*.25)*80)+'%');e.style.setProperty('--d',(i*41%900)+'ms');e.style.setProperty('--k',i);e.style.height='var(--h)';$('#bars').append(e)}
+EP.id='KH-261205';EP.date='السبت، ٥ ديسمبر ٢٠٢٦';EP.dur='1:42';
+function paint(){$('#ptitle').textContent=EP.title;$('#pid').textContent=EP.id;
 $('#script').innerHTML=EP.paras.map(p=>'<p>'+p+'</p>').join('');
-$('#msg').innerHTML='🎙️ <b>'+EP.title+'</b><br><small>السبت، ٥ ديسمبر ٢٠٢٦ · 1:42</small><ol>'+EP.stories.map(s=>'<li><a href="#desk">'+s[0]+'</a>'+(s[1].length>1?' <small>· '+s[1].length+' مصادر</small>':'')+'</li>').join('')+'</ol>';
+$('#msg').innerHTML='🎙️ <b>'+EP.title+'</b><br><small>'+EP.date+' · '+EP.dur+'</small><ol>'+EP.stories.map(s=>'<li><a href="#desk">'+s[0]+'</a>'+(s[1].length>1?' <small>· '+s[1].length+' مصادر</small>':'')+'</li>').join('')+'</ol>'}
+paint();
+/* live data from the n8n workflow */
+async function live(){if(!API)return;try{const d=await(await fetch(API+'/khabar-latest')).json();if(!d.episode_id)return;
+ Object.assign(EP,{id:d.episode_id,date:d.date,title:d.title,paras:d.script,stories:d.stories.map(x=>[x.headline,x.sources]),dur:fmt(d.seconds)});
+ $('#n1').textContent=d.total;$('#n2').textContent=Math.min(30,d.merged);$('#n3').textContent=d.stories.length;$('#dh').textContent=d.total+' stories in. '+d.stories.length+' on air.';
+ stop(true);paint();rank();bars();$('#pmode').textContent='LIVE from n8n';
+ if(d.has_audio)au.src=API+'/khabar-audio';}catch(e){console.warn('n8n API not reachable, showing snapshot',e)}}
 /* player: real file if present, otherwise the browser reads the script aloud */
 const au=new Audio();let hasFile=false,playing=false,t0=0,el=0,tm,idx=-1;au.src=AUDIO;au.addEventListener('canplay',()=>{hasFile=true;$('#pmode').textContent='Recorded episode'});
 const ps=()=>[...document.querySelectorAll('#script p')];
@@ -175,6 +184,7 @@ function fc(){const n=document.querySelectorAll('.sw[aria-pressed=true]').length
 document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');fc()});fc();
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){if(e.target.id==='desk')bars();if(e.target.id==='workflow')$('#pipe').classList.add('go');io.unobserve(e.target)}}),{threshold:.3});
 ['#desk','#workflow'].forEach(s=>io.observe($(s)));
+live();
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2200)}
 </script>
 </body>
